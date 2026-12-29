@@ -34,6 +34,8 @@ class TeslaProxyClient(
     }
 
     fun sendCommand(vin: String, endpoint: String, body: String? = null): ResponseEntity<String> {
+        if (endpoint == WAKE_UP) return wakeUp(vin)
+
         val headers = authHeaders()
         val url = "$proxyUrl/api/1/vehicles/$vin/command/$endpoint"
         logger.debug("Proxying POST: {}", endpoint)
@@ -45,6 +47,25 @@ class TeslaProxyClient(
             logger.error("Tesla proxy communication error for {}: {}", endpoint, e.message)
             ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body("""{"error": "Proxy communication failed"}""")
+        }
+    }
+
+    /**
+     * wake_up is not a signed vehicle command: it lives on the Fleet API at /wake_up (no /command/),
+     * and Tesla rejects an empty body with 406 not_a_JSON_request.
+     */
+    private fun wakeUp(vin: String): ResponseEntity<String> {
+        val headers = authHeaders()
+        val url = "$fleetApiUrl/api/1/vehicles/$vin/$WAKE_UP"
+        logger.debug("Fleet API POST: {}", WAKE_UP)
+
+        return try {
+            val request = HttpEntity("{}", headers)
+            restTemplate.exchange(url, HttpMethod.POST, request, String::class.java)
+        } catch (e: RestClientException) {
+            logger.error("Fleet API communication error for {}: {}", WAKE_UP, e.message)
+            ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body("""{"error": "Fleet API communication failed"}""")
         }
     }
 
@@ -90,5 +111,9 @@ class TeslaProxyClient(
             ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body("""{"error": "Fleet API communication failed"}""")
         }
+    }
+
+    private companion object {
+        const val WAKE_UP = "wake_up"
     }
 }
